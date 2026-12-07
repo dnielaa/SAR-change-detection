@@ -3,7 +3,7 @@
 
 # # 2. Change Detection: Radiometric Normalization, Asymmetry & Isolation Forest
 # 
-# This notebook documents the self-contained statistical and algorithmic core (`detection.py` and `pipeline.py`) applied to the multilooked GRD amplitude pair `(amp1, amp2)` produced in `01_data_preprocessing.ipynb`.
+# This notebook documents the self-contained statistical and algorithmic core (`detection.py` and `pipeline.py`) applied to the multilooked GRD amplitude pair `(amp1, amp2)` produced in `data_preprocessing.ipynb`.
 # 
 # ## 2.1 Spatial Filtering, Asymmetry Formulation & Radiometric Normalization
 # 
@@ -22,13 +22,13 @@
 # * **Boundary & Zero-Intensity Handling:** By the AM–GM inequality, $\Psi \in [0, 1]$, where $\Psi \to 1$ indicates unchanged terrain ($\bar{I}_1 \approx \bar{I}_2$) and $\Psi \to 0$ indicates strong change ($\bar{I}_2 / \bar{I}_1 \to 0$ or $\infty$). Where $\bar{I}_1 + \bar{I}_2 = 0$ (dark/zero-backscatter targets), $\Psi$ is set to $1.0$ to avoid $0/0$ division, and pixels outside $\Omega_{\text{pair}}$ are assigned `NaN`.
 # 
 # ### 3. Regional Radiometric Normalization (`normalize_radiometry`)
-# Even when two SAR acquisitions share the same orbital geometry, large-scale radiometric offsets arise between $t_1$ and $t_2$ due to sensor calibration drift, atmospheric attenuation, or regional soil-moisture changes (e.g., rainfall across the island). Because SAR backscatter variations are multiplicative ($I_2 = G(r, c) \cdot I_1$, where $G$ is a smooth regional gain field), we work in the logarithmic domain where gain becomes additive:
+# Even when two SAR acquisitions share the same orbital geometry, large-scale radiometric offsets arise between $t_1$ and $t_2$ due to sensor calibration drift, atmospheric attenuation, or regional soil-moisture changes (e.g., sea-state / wind roughness variations across the port). Because SAR backscatter variations are multiplicative ($I_2 = G(r, c) \cdot I_1$, where $G$ is a smooth regional gain field), we work in the logarithmic domain where gain becomes additive:
 # 
 # $$\Delta L(r, c) = \ln\!\left(\frac{I_2(r, c)}{I_1(r, c)}\right) = \ln\!\left(\frac{A_2(r, c)^2}{A_1(r, c)^2}\right) = 2\big(\ln A_2(r, c) - \ln A_1(r, c)\big)$$
 # 
 # evaluated over the valid positive mask $\Omega = V \cap \{A_1 > 0 \land A_2 > 0\}$.
 # 
-# To separate slow regional variations from compact local changes (buildings, vehicles, vessels), `_nan_uniform` computes a wide low-pass trend $\widehat{T}(r, c)$ of width $W_{\text{rad}} = \lfloor \text{radiometric\_window} / f \rfloor$ (default $600 / 4 = 150$ multilooked pixels), with non-finite entries defaulting to $0$, and removes the estimated intensity gain $e^{\widehat{T}}$ by scaling the amplitude by its square root, $e^{-\widehat{T}/2}$:
+# To separate slow regional variations from compact local changes (buildings, vehicles, vessels), `_nan_uniform` computes a wide low-pass trend $\widehat{T}(r, c)$ of width $W_{\text{rad}} = \lfloor \text{radiometric\_window} / f \rfloor$ (default $200 / 2 = 100$ multilooked pixels, corresponding to $2\text{ km}$ at Sentinel-1's $10\text{ m}$ pixel spacing), with non-finite entries defaulting to $0$, and removes the estimated intensity gain $e^{\widehat{T}}$ by scaling the amplitude by its square root, $e^{-\widehat{T}/2}$:
 # 
 # $$A_2^{\text{norm}}(r, c) = A_2(r, c) \cdot \exp\!\left(-\frac{\widehat{T}(r, c)}{2}\right)$$
 # 
@@ -146,7 +146,7 @@ def asymmetry(amp1: np.ndarray, amp2: np.ndarray, filter_size=(3, 3)) -> np.ndar
 # 
 # ### 2. One-Sided Tail Selection & Morphological Filtering (`remove_small_objects`)
 # * **Lower-tail filtering:** Because Isolation Forest flags extremes in *both* tails of a distribution, `detect` intersects the anomaly mask with $\Psi < \text{median}(\Psi_\Omega)$ so only low-asymmetry pixels (true changes) are retained.
-# * **Connected-component cleanup:** `remove_small_objects` labels 8-connected components using a $3 \times 3$ structuring element (`ndimage.label`) and discards clusters smaller than `min_size` multilooked pixels (default $6$, corresponding to $6 \times 4^2 = 96$ full-resolution pixels).
+# * **Connected-component cleanup:** `remove_small_objects` labels 8-connected components using a $3 \times 3$ structuring element (`ndimage.label`) and discards clusters smaller than `min_size` multilooked pixels (default $3$, corresponding to $3 \times 2^2 = 12$ full-resolution pixels at $10\text{ m}$ spacing).
 # 
 # ### 3. Directional Change Classification (`signed_change_map`)
 # To distinguish new scatterers from removed scatterers without single-pixel speckle jitter, `signed_change_map` computes locally filtered intensities $\tilde{I}_1, \tilde{I}_2$ via `compute_filtered_magnitude` over `filter_size` (restricted to the jointly valid pixels, so invalid/`NaN` pixels are excluded from the average rather than counted as zero backscatter) and assigns:
@@ -269,9 +269,9 @@ CLASS_NAMES = {
 @dataclass
 class Params:
     filter_size: tuple[int, int] = (3, 3)
-    contamination: float = 0.02
-    min_size: int = 6               # multilooked pixels
-    radiometric_window: int = 600   # full-res pixels; 0 disables normalisation
+    contamination: float = 0.015
+    min_size: int = 3               # multilooked pixels (3 px @ 10-20 m = ~30-60 m vessel/structure)
+    radiometric_window: int = 200   # full-res pixels (2 km at 10 m/px); 0 disables normalisation
     n_fit: int = 200_000
     random_state: int = 0
 

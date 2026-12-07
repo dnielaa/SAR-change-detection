@@ -1,3 +1,9 @@
 *.tif
 *.tiff
 *.tif
+
+data/raw/
+*.zip
+*.tif
+*.tiff
+*.part
